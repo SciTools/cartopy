@@ -746,11 +746,9 @@ class Gridliner(matplotlib.artist.Artist):
             for line_coords, tick_value in zip(lines, line_ticks):
                 # Intersection of line with map boundary
                 line_coords = crs_transform(line_coords)
-                infs = np.isnan(line_coords).any(axis=1)
-                line_coords = line_coords.compress(~infs, axis=0)
-                if line_coords.size == 0:
+                line = self._line_from_finite_coords(line_coords)
+                if line is None:
                     continue
-                line = shapely.LineString(line_coords)
                 if not line.intersects(map_boundary):
                     continue
                 intersection = line.intersection(map_boundary)
@@ -1016,6 +1014,31 @@ class Gridliner(matplotlib.artist.Artist):
         if side_max is None:
             return "geo"
         return side_max
+
+    @staticmethod
+    def _line_from_finite_coords(line_coords):
+        """
+        Build a line from projected gridline coordinates, splitting it where
+        points could not be projected.
+
+        Joining the finite points directly would draw a straight chord over
+        the parts that cannot be projected (e.g. the far side of the globe),
+        and that chord can cross the map boundary where no gridline is.
+
+        """
+        finite = ~np.isnan(line_coords).any(axis=1)
+        if finite.all():
+            return shapely.LineString(line_coords)
+        # Indices where a run of finite points starts or ends.
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], finite, [0]))))
+        parts = [line_coords[start:stop]
+                 for start, stop in zip(edges[::2], edges[1::2])
+                 if stop - start > 1]
+        if not parts:
+            return None
+        if len(parts) == 1:
+            return shapely.LineString(parts[0])
+        return shapely.line_merge(shapely.MultiLineString(parts))
 
     def _get_loc_from_spine_intersection(self, spines_specs, xylabel, x, y):
         """Get the loc the intersection of a gridline with a spine
