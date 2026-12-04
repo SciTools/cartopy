@@ -837,31 +837,31 @@ class GeoAxes(matplotlib.axes.Axes):
 
         # Sometimes numerical issues cause the projected vertices of the
         # requested extents to appear outside the projection domain.
-        # This results in an empty geometry, which has an empty `bounds`
-        # tuple, which causes an unpack error.
+        # This results in an empty geometry.
         # This workaround avoids using the projection when the requested
-        # extents are obviously the same as the projection domain.
+        # extents are obviously the same as the projection domain, or
+        # contain all of it (projecting the outline of such extents would
+        # leave nothing inside the domain).
         try_workaround = ((crs is None and
                            isinstance(self.projection, ccrs.PlateCarree)) or
                           crs == self.projection)
         if try_workaround:
             boundary = self.projection.boundary
-            if boundary.equals(domain_in_crs):
+            if shapely.Polygon(domain_in_crs).covers(boundary):
                 projected = boundary
 
         if projected is None:
             projected = self.projection.project_geometry(domain_in_crs, crs)
-        try:
-            # This might fail with an unhelpful error message ('need more
-            # than 0 values to unpack') if the specified extents fall outside
-            # the projection extents, so try and give a better error message.
-            x1, y1, x2, y2 = projected.bounds
-        except ValueError:
+        if projected.is_empty:
+            # The bounds of an empty geometry are all NaN, which would
+            # give an unhelpful error from Matplotlib, so give a better
+            # error message.
             raise ValueError(
                 'Failed to determine the required bounds in projection '
                 'coordinates. Check that the values provided are within the '
                 f'valid range (x_limits={self.projection.x_limits}, '
                 f'y_limits={self.projection.y_limits}).')
+        x1, y1, x2, y2 = projected.bounds
 
         self.set_xlim([x1, x2])
         self.set_ylim([y1, y2])
