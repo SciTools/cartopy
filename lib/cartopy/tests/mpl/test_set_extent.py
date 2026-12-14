@@ -6,6 +6,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from numpy.testing import assert_array_almost_equal, assert_array_equal
+import pytest
 
 import cartopy.crs as ccrs
 
@@ -81,6 +82,28 @@ def test_domain_extents():
     ax = plt.axes(projection=ccrs.OSGB(approx=False))
     ax.set_extent((0, 7e5, 0, 13e5), ccrs.OSGB(approx=False))
     assert_array_equal(ax.viewLim.get_points(), [[0, 0], [7e5, 13e5]])
+
+
+def test_extents_larger_than_domain():
+    # Extents that contain the whole projection domain give the domain.
+    proj = ccrs.OSGB(approx=False)
+    ax = plt.axes(projection=proj)
+    ax.set_extent((-1e6, 2e6, -1e6, 3e6), proj)
+    assert_array_equal(ax.viewLim.get_points(), [[0, 0], [7e5, 13e5]])
+
+    ax = plt.axes(projection=ccrs.PlateCarree())
+    ax.set_extent((-200, 200, -100, 100))
+    assert_array_equal(ax.viewLim.get_points(), [[-180, -90], [180, 90]])
+    ax.set_extent((-200, 200, -100, 100), ccrs.PlateCarree())
+    assert_array_equal(ax.viewLim.get_points(), [[-180, -90], [180, 90]])
+
+
+def test_extents_outside_domain():
+    proj = ccrs.OSGB(approx=False)
+    ax = plt.axes(projection=proj)
+    with pytest.raises(ValueError,
+                       match='Failed to determine the required bounds'):
+        ax.set_extent((5e7, 6e7, 5e7, 6e7), proj)
 
 
 def test_update_lim():
