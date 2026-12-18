@@ -200,7 +200,7 @@ def test_image_factory_handles_multipart_domain():
     factory = mock.Mock()
     factory.crs = cimgt.GoogleTiles().crs
     factory.image_for_domain.return_value = (
-        np.zeros((2,2,3), dtype=np.uint8),
+        np.zeros((2, 2, 3), dtype=np.uint8),
         (-1, 1, -1, 1),
         "lower",
     )
