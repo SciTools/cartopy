@@ -3,15 +3,18 @@
 # This file is part of Cartopy and is released under the BSD 3-clause license.
 # See LICENSE in the root of the repository for full licensing details.
 
+from typing import cast
 from unittest import mock
 
 import matplotlib.path as mpath
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+import shapely
 
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+import cartopy.io.img_tiles as cimgt
 from cartopy.mpl.geoaxes import GeoAxes, GeoAxesSubplot, InterProjectionTransform
 
 
@@ -183,6 +186,33 @@ def test_geoaxes_set_boundary_survives_panning():
         assert bbox.x1 == pytest.approx(1, abs=1e-9)
         assert bbox.y0 == pytest.approx(0, abs=1e-9)
         assert bbox.y1 == pytest.approx(1, abs=1e-9)
+
+
+def test_image_factory_handles_multipart_domain():
+    fig = plt.figure()
+    ax = cast(GeoAxes, fig.add_subplot(projection=ccrs.PlateCarree()))
+
+    domains = shapely.MultiPolygon([
+        shapely.box(-180, -10, -170, 10),
+        shapely.box(170, -10, 180, 10)
+    ])
+
+    factory = mock.Mock()
+    factory.crs = cimgt.GoogleTiles().crs
+    factory.image_for_domain.return_value = (
+        np.zeros((2, 2, 3), dtype=np.uint8),
+        (-1, 1, -1, 1),
+        "lower",
+    )
+
+    ax._get_extent_geom = mock.Mock(return_value=domains)
+    ax.imshow = mock.Mock()
+
+    ax.add_image(factory, 5)
+    fig.draw_without_rendering()
+
+    assert factory.image_for_domain.call_count == 2
+    assert ax.imshow.call_count == 2
 
 
 def test_shared_axes_zoom_propagation():

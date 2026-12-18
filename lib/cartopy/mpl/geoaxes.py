@@ -510,11 +510,15 @@ class GeoAxes(matplotlib.axes.Axes):
         #       buffering the result by 10%...;
         if not self._done_img_factory:
             for factory, factory_args, factory_kwargs in self.img_factories:
-                img, extent, origin = factory.image_for_domain(
-                    self._get_extent_geom(factory.crs), factory_args[0])
-                self.imshow(img, extent=extent, origin=origin,
-                            transform=factory.crs, *factory_args[1:],
-                            **factory_kwargs)
+                domain = self._get_extent_geom(factory.crs)
+                domains = domain.geoms if hasattr(domain, "geoms") else [domain]
+
+                for domain_part in domains:
+                    img, extent, origin = factory.image_for_domain(
+                        domain_part, factory_args[0])
+                    self.imshow(img, extent=extent, origin=origin,
+                                transform=factory.crs, *factory_args[1:],
+                                **factory_kwargs)
         self._done_img_factory = True
 
         return super().draw(renderer=renderer, **kwargs)
