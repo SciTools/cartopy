@@ -514,7 +514,8 @@ class GeoAxes(matplotlib.axes.Axes):
                 domains = domain.geoms if hasattr(domain, "geoms") else [domain]
 
                 for domain_part in domains:
-                    img, extent, origin = factory.image_for_domain(domain_part, factory_args[0])
+                    img, extent, origin = factory.image_for_domain(
+                        domain_part, factory_args[0])
                     self.imshow(img, extent=extent, origin=origin,
                                 transform=factory.crs, *factory_args[1:],
                                 **factory_kwargs)
