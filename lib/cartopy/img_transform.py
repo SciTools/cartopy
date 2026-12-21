@@ -209,8 +209,8 @@ def _determine_bounds(x_coords, y_coords, source_cs):
             bounds['x'].append([x_coords.min() - half_px, 180])
             bounds['x'].append([-180, x_coords.max() - 360 + half_px])
         else:
-            bounds['x'].append([x_coords.min() - 180 - half_px,
-                                x_coords.max() - 180 + half_px])
+            bounds['x'].append([x_coords.min() - 360 - half_px,
+                                x_coords.max() - 360 + half_px])
     else:
         bounds['x'].append([x_coords.min() - half_px,
                             x_coords.max() + half_px])

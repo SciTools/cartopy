@@ -118,6 +118,25 @@ def test_gridding_data_outside_projection():
     assert_array_equal(expected_mask, image.mask)
 
 
+def test_gridding_data_all_lons_over_180():
+    # Source longitudes all greater than 180 are wrapped to [-180, 180] when
+    # the target is transformed into the source, so the bounds must be too.
+    data = np.array([[1, 2], [3, 4]])
+    image, extent = img_trans.warp_array(
+        data, ccrs.PlateCarree(),
+        source_extent=(200, 220, -10, 10),
+        target_extent=(-170, -130, -10, 10),
+        target_res=(4, 2),
+        mask_extrapolated=True)
+
+    expected_mask = np.array([[True, False, False, True],
+                              [True, False, False, True]])
+
+    assert_array_equal([-170, -130, -10, 10], extent)
+    assert_array_equal(expected_mask, np.ma.getmaskarray(image))
+    assert_array_equal(data, image[:, 1:3])
+
+
 @pytest.mark.parametrize("target_prj",
                          (ccrs.Mollweide(), ccrs.Orthographic()))
 @pytest.mark.parametrize("use_scipy", (pytest.param(True, marks=requires_scipy),
