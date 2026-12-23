@@ -580,6 +580,15 @@ class Gridliner(matplotlib.artist.Artist):
         lon_ticks = self.xlocator.tick_values(lon_lim[0], lon_lim[1])
         lat_ticks = self.ylocator.tick_values(lat_lim[0], lat_lim[1])
 
+        if (self.xlim is None and isinstance(crs, PlateCarree) and
+                lon_lim[1] > crs.x_limits[1]):
+            # The locator worked across the seam. Use canonical longitudes
+            # for labels and the full domain for drawing parallels as before.
+            lon_ticks = [tick - 360 if tick > 180 else tick
+                         for tick in lon_ticks
+                         if lon_lim[0] <= tick <= lon_lim[1]]
+            lon_lim = crs.x_limits
+
         inf = max(lon_lim[0], crs.x_limits[0])
         sup = min(lon_lim[1], crs.x_limits[1])
         lon_ticks = [value for value in lon_ticks if inf <= value <= sup]
@@ -1188,6 +1197,16 @@ class Gridliner(matplotlib.artist.Artist):
             prct = np.abs(np.diff(lon_range) / np.diff(crs.x_limits))
             if prct > 0.9:
                 lon_range = crs.x_limits
+                if (self.xlim is None and isinstance(crs, PlateCarree) and
+                        isinstance(self.xlocator, LongitudeLocator)):
+                    # A regional map crossing 180 degrees also appears to span
+                    # the globe. Pick ticks using its continuous visible arc.
+                    lon = inside[:, 0]
+                    shifted = lon[np.isfinite(lon)] % 360
+                    if shifted.size:
+                        west, east = shifted.min(), shifted.max()
+                        if east - west < 180:
+                            lon_range = (west, east)
 
         if self.xlim is not None:
             if np.iterable(self.xlim):
