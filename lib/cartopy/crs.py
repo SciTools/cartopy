@@ -84,6 +84,20 @@ class Globe:
     """
     Define an ellipsoid and, optionally, how to relate it to the real world.
 
+    The axis attributes retain the constructor values. If you specify an
+    ellipsoid by name, they can both be ``None`` even though PROJ knows the
+    ellipsoid's dimensions. To use the resolved ellipsoid for geodesic
+    calculations, create a :class:`Geodetic` CRS from the globe and call
+    its ``get_geod()`` method.
+
+    Examples
+    --------
+    >>> from cartopy.crs import Geodetic, Globe
+    >>> from cartopy.geodesic import Geodesic
+    >>> globe = Globe(ellipse="GRS80")
+    >>> ellipsoid = Geodetic(globe=globe).get_geod()
+    >>> geodesic = Geodesic(radius=ellipsoid.a, flattening=ellipsoid.f)
+
     """
 
     def __init__(self, datum=None, ellipse='WGS84',
