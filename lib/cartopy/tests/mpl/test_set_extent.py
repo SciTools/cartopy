@@ -83,6 +83,26 @@ def test_domain_extents():
     assert_array_equal(ax.viewLim.get_points(), [[0, 0], [7e5, 13e5]])
 
 
+def test_extent_contains_projection_domain():
+    crs = ccrs.epsg(2193)
+    ax = plt.axes(projection=crs)
+    ax.set_extent((987000, 2500000, 4700000, 6250000), crs=crs)
+
+    expected = [[crs.x_limits[0], crs.y_limits[0]],
+                [crs.x_limits[1], crs.y_limits[1]]]
+    assert_array_almost_equal(ax.viewLim.get_points(), expected)
+
+
+def test_extent_partially_outside_projection_domain():
+    crs = ccrs.epsg(2193)
+    ax = plt.axes(projection=crs)
+    ax.set_extent((980000, 2200000, 4000000, 6200000), crs=crs)
+
+    expected = [[crs.x_limits[0], crs.y_limits[0]],
+                [crs.x_limits[1], 6200000]]
+    assert_array_almost_equal(ax.viewLim.get_points(), expected)
+
+
 def test_update_lim():
     # check that the standard data lim setting works
     ax = plt.axes(projection=ccrs.PlateCarree())
