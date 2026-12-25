@@ -839,18 +839,36 @@ class GeoAxes(matplotlib.axes.Axes):
         # requested extents to appear outside the projection domain.
         # This results in an empty geometry, which has an empty `bounds`
         # tuple, which causes an unpack error.
-        # This workaround avoids using the projection when the requested
-        # extents are obviously the same as the projection domain.
+        # Avoid projecting extents in the same CRS: coordinates outside the
+        # projection domain can otherwise produce invalid geometries.
         try_workaround = ((crs is None and
                            isinstance(self.projection, ccrs.PlateCarree)) or
                           crs == self.projection)
         if try_workaround:
             boundary = self.projection.boundary
-            if boundary.equals(domain_in_crs):
+            if crs == self.projection:
+                # A same-CRS extent outside a wrappable projection's nominal
+                # x limits may deliberately cross the periodic seam.  Keep
+                # the normal projection path in that case so it can wrap the
+                # coordinates instead of clipping away the requested area.
+                wraps_x = (self.projection._wrappable and
+                           (min(x1, x2) < self.projection.x_limits[0] or
+                            max(x1, x2) > self.projection.x_limits[1]))
+                if not wraps_x:
+                    extent_poly = shapely.Polygon(domain_in_crs)
+                    boundary_poly = shapely.Polygon(boundary)
+                    projected = extent_poly.intersection(boundary_poly)
+            elif boundary.equals(domain_in_crs):
                 projected = boundary
 
         if projected is None:
             projected = self.projection.project_geometry(domain_in_crs, crs)
+        if projected.is_empty:
+            raise ValueError(
+                'Failed to determine the required bounds in projection '
+                'coordinates. Check that the values provided are within the '
+                f'valid range (x_limits={self.projection.x_limits}, '
+                f'y_limits={self.projection.y_limits}).')
         try:
             # This might fail with an unhelpful error message ('need more
             # than 0 values to unpack') if the specified extents fall outside
