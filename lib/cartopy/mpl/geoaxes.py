@@ -839,14 +839,18 @@ class GeoAxes(matplotlib.axes.Axes):
         # requested extents to appear outside the projection domain.
         # This results in an empty geometry, which has an empty `bounds`
         # tuple, which causes an unpack error.
-        # This workaround avoids using the projection when the requested
-        # extents are obviously the same as the projection domain.
+        # Avoid projecting extents in the same CRS: coordinates outside the
+        # projection domain can otherwise produce invalid geometries.
         try_workaround = ((crs is None and
                            isinstance(self.projection, ccrs.PlateCarree)) or
                           crs == self.projection)
         if try_workaround:
             boundary = self.projection.boundary
-            if boundary.equals(domain_in_crs):
+            if crs == self.projection:
+                extent_poly = shapely.Polygon(domain_in_crs)
+                boundary_poly = shapely.Polygon(boundary)
+                projected = extent_poly.intersection(boundary_poly)
+            elif boundary.equals(domain_in_crs):
                 projected = boundary
 
         if projected is None:
