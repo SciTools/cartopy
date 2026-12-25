@@ -5,6 +5,8 @@
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
+import shapely
 from numpy.testing import assert_array_almost_equal, assert_array_equal
 
 import cartopy.crs as ccrs
@@ -101,6 +103,49 @@ def test_extent_partially_outside_projection_domain():
     expected = [[crs.x_limits[0], crs.y_limits[0]],
                 [crs.x_limits[1], 6200000]]
     assert_array_almost_equal(ax.viewLim.get_points(), expected)
+
+
+def test_extent_outside_rotated_pole_x_limits_wraps():
+    crs = ccrs.RotatedPole(pole_longitude=177.5, pole_latitude=37.5)
+    extents = (311.91998291, 391.11999512, -23.59000015, 24.81000137)
+    extent = shapely.LineString([[extents[0], extents[2]],
+                                 [extents[1], extents[2]],
+                                 [extents[1], extents[3]],
+                                 [extents[0], extents[3]],
+                                 [extents[0], extents[2]]])
+    expected = crs.project_geometry(extent, crs).bounds
+
+    ax = plt.axes(projection=crs)
+    ax.set_extent(extents, crs=crs)
+
+    assert expected
+    assert_array_almost_equal(ax.viewLim.get_points(),
+                              [[expected[0], expected[1]],
+                               [expected[2], expected[3]]])
+
+
+def test_extent_outside_plate_carree_x_limits_wraps():
+    crs = ccrs.PlateCarree()
+    extents = (170, 190, -10, 10)
+    extent = shapely.LineString([[170, -10], [190, -10], [190, 10],
+                                 [170, 10], [170, -10]])
+    expected = crs.project_geometry(extent, crs).bounds
+
+    ax = plt.axes(projection=crs)
+    ax.set_extent(extents, crs=crs)
+
+    assert expected
+    assert_array_almost_equal(ax.viewLim.get_points(),
+                              [[expected[0], expected[1]],
+                               [expected[2], expected[3]]])
+
+
+def test_extent_disjoint_from_projection_domain_raises_value_error():
+    crs = ccrs.epsg(2193)
+    ax = plt.axes(projection=crs)
+
+    with pytest.raises(ValueError, match='Failed to determine the required'):
+        ax.set_extent((0, 10000, 0, 10000), crs=crs)
 
 
 def test_update_lim():
