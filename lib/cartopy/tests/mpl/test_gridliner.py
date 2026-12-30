@@ -648,6 +648,22 @@ def test_gridliner_geo_labels_respect_side_visibility():
     assert labels == ['60°S', '60°N']
 
 
+def test_gridliner_no_duplicate_labels_on_partial_disk():
+    # Parallels that wrap behind the disk must not be joined by a chord
+    # across the map, which put extra labels on the sides (GH#1819).
+    fig = plt.figure()
+    proj = ccrs.Geostationary(central_longitude=-137, sweep_axis='x')
+    ax = fig.add_subplot(1, 1, 1, projection=proj)
+    ax.set_extent((-2.5e6, 2.5e6, 1.5e6, 4.5e6), crs=proj)
+    gl = ax.gridlines(draw_labels=True)
+    gl.ylocator = mticker.FixedLocator([20, 25, 30])
+
+    fig.draw_without_rendering()
+    for artists in (gl.left_label_artists, gl.right_label_artists):
+        labels = [a.get_text() for a in artists if a.get_visible()]
+        assert sorted(labels) == ['20°N', '25°N', '30°N']
+
+
 def test_gridliner_visibility_after_draw():
     fig = plt.figure()
     ax = fig.add_subplot(projection=ccrs.PlateCarree())
