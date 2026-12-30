@@ -23,6 +23,7 @@ from pyproj import Transformer
 import pyproj.crs
 from pyproj.exceptions import ProjError
 import shapely
+import shapely.affinity
 
 import cartopy.trace
 
@@ -37,6 +38,60 @@ WGS84_SEMIMINOR_AXIS = 6356752.3142
 @lru_cache
 def _get_transformer_from_crs(src_crs, tgt_crs):
     return Transformer.from_crs(src_crs, tgt_crs, always_xy=True)
+
+
+# Projections with the same PROJ parameters can have different map domains.
+@lru_cache
+def _domain_in_source(domain, projection, src_crs, threshold):
+    """Approximate a continuous map footprint in the source CRS, if possible."""
+    ring = shapely.get_coordinates(domain.exterior)
+    probe = domain.representative_point().coords[0][:2]
+    # Aim for the relative precision used when stitching linear rings,
+    # even if the projection allows a larger error when tracing lines.
+    tolerance = min(threshold, np.ptp(ring, axis=0).max() * 1e-5)
+
+    # A straight map edge can curve in the source CRS. Bisect until the
+    # chords' midpoints project back close to the original edge midpoints.
+    for _ in range(12):  # Bound subdivision at projection discontinuities.
+        xy = np.empty((2 * len(ring), 2))
+        xy[::2] = ring
+        xy[1:-1:2] = (ring[:-1] + ring[1:]) / 2
+        xy[-1] = probe
+        inverse = src_crs.transform_points(projection, *xy.T)[:, :2]
+        if not np.isfinite(inverse).all():
+            return None
+        points = inverse[:-1]
+        if isinstance(src_crs, _CylindricalProjection):
+            points[:, 0] = np.unwrap(points[:, 0], period=360)
+            if not np.isclose(points[0, 0], points[-1, 0]):
+                # The boundary winds around a pole.
+                return None
+            points[-1] = points[0]
+
+        midpoints = (points[:-2:2] + points[2::2]) / 2
+        projected = projection.transform_points(src_crs, *midpoints.T)[:, :2]
+        error = np.abs(projected - xy[1:-1:2])
+        if not np.isfinite(error).all():
+            return None
+        split = np.flatnonzero(error.max(axis=1) > tolerance)
+        if not split.size:
+            break
+        ring = np.insert(ring, split + 1, xy[1:-1:2][split], axis=0)
+    else:
+        # Datum shifts can limit round-trip precision. Never bridge a cut
+        # larger than the projection's own tracing threshold.
+        if error.max() > threshold:
+            return None
+
+    # The inverse outline can enclose the opposite side of the globe.
+    footprint = shapely.Polygon(points)
+    x, y = inverse[-1]
+    if isinstance(src_crs, _CylindricalProjection):
+        middle = (points[:, 0].min() + points[:, 0].max()) / 2
+        x += 360 * round((middle - x) / 360)
+    if footprint.is_valid and shapely.contains_xy(footprint, x, y):
+        return footprint, footprint.bounds
+    return None
 
 
 def _safe_pj_transform(src_crs, tgt_crs, x, y, z=None, trap=True):
@@ -997,10 +1052,42 @@ class Projection(CRS, metaclass=ABCMeta):
         # Convert any lines to rings by attaching them to the boundary.
         if multi_lines:
             rings.extend(self._attach_lines_to_boundary(multi_lines, is_ccw))
+        elif not rings and not src_crs.is_geodetic() and not polygon.is_empty:
+            # If no boundary survived clipping, the polygon may surround
+            # the entire map (GH-116). Only Cartesian source edges allow
+            # a planar containment test.
+            if self._domain_covered_by(polygon, src_crs):
+                rings.append(self.ccw_boundary if is_ccw else self.cw_boundary)
 
         # Resolve all the inside vs. outside rings, and convert to the
         # final MultiPolygon.
         return self._rings_to_multi_polygon(rings, is_ccw)
+
+    def _domain_covered_by(self, polygon, src_crs):
+        """Check the whole polygon, including holes, not just its bounds."""
+        left, bottom, right, top = polygon.bounds
+        if not all(map(math.isfinite, (left, bottom, right, top))):
+            return False
+        cylindrical = isinstance(src_crs, _CylindricalProjection)
+        # A global map's outline may not be invertible at the poles.
+        if cylindrical and right - left >= 360 and bottom <= -90 and top >= 90:
+            world = shapely.box(left, -90, left + 360, 90)
+            if polygon.is_valid and polygon.covers(world):
+                return True
+
+        result = _domain_in_source(self.domain, self, src_crs, self.threshold)
+        if result is None:
+            return False
+        footprint, (xmin, ymin, xmax, ymax) = result
+        if bottom > ymin or top < ymax or right - left < xmax - xmin:
+            return False
+        if cylindrical:
+            # Move the whole footprint into the polygon's longitude range.
+            offset = left / 2 + right / 2 - (xmin + xmax) / 2
+            shift = 360 * round(offset / 360)
+            if shift:
+                footprint = shapely.affinity.translate(footprint, xoff=shift)
+        return polygon.is_valid and polygon.covers(footprint)
 
     def _attach_lines_to_boundary(self, multi_line_strings, is_ccw):
         """

@@ -11,6 +11,84 @@ import cartopy.crs as ccrs
 
 
 class TestBoundary:
+    @pytest.mark.parametrize('ccw', [True, False])
+    def test_polygon_encloses_domain(self, ccw):
+        # GH-116: no part of the polygon's boundary is visible.
+        projection = ccrs.OSGB()
+        polygon = shapely.box(-20, 10, 30, 80, ccw=ccw)
+        result = projection.project_geometry(polygon, ccrs.PlateCarree())
+        assert isinstance(result, shapely.MultiPolygon)
+        assert result.equals(projection.domain)
+        assert result.geoms[0].exterior.is_ccw == ccw
+
+    def test_domain_in_hole(self):
+        shell = shapely.box(-20, 10, 30, 80)
+        hole = shapely.box(-15, 35, 15, 75, ccw=False)
+        polygon = shapely.Polygon(shell.exterior, [hole.exterior])
+        assert ccrs.OSGB().project_geometry(polygon, ccrs.PlateCarree()).is_empty
+
+    def test_domain_across_source_seam(self):
+        projection = ccrs.OSGB()
+        src = ccrs.PlateCarree(central_longitude=180)
+        for left in (160, -200):
+            polygon = shapely.box(left, 10, left + 50, 80)
+            assert projection.project_geometry(polygon, src).equals(
+                projection.domain)
+        gap = shapely.box(-170, 10, 170, 80)
+        assert projection.project_geometry(gap, src).is_empty
+
+    def test_polygon_encloses_globe(self):
+        projection = ccrs.Robinson()
+        polygon = shapely.box(-181, -91, 181, 91)
+        result = projection.project_geometry(polygon, ccrs.PlateCarree())
+        assert result.equals(projection.domain)
+
+    def test_polygon_encloses_visible_hemisphere(self):
+        projection = ccrs.Orthographic(central_longitude=180)
+        polygon = shapely.box(70, -90, 290, 90)
+        result = projection.project_geometry(polygon, ccrs.PlateCarree())
+        assert result.equals(projection.domain)
+
+    def test_hidden_vertices_do_not_imply_full_coverage(self):
+        # All four corners are on the far side of the globe. The equator
+        # is inside the polygon, but most of the visible hemisphere is not.
+        projection = ccrs.Orthographic()
+        band = shapely.box(-100, -10, 100, 10)
+        result = projection.project_geometry(band, ccrs.PlateCarree())
+        outside = projection.transform_point(0, 45, ccrs.PlateCarree())
+        assert result.is_empty or not shapely.contains_xy(result, *outside)
+
+    def test_geodetic_edges(self):
+        # The southern edge bows north of the UK along a geodesic.
+        polygon = shapely.box(-60, 46, 60, 70)
+        projection = ccrs.OSGB()
+        assert projection.project_geometry(polygon, ccrs.Geodetic()).is_empty
+        result = projection.project_geometry(polygon, ccrs.PlateCarree())
+        assert result.equals(projection.domain)
+
+    def test_inverse_boundary_surrounds_antipode(self):
+        projection = ccrs.LambertAzimuthalEqualArea()
+        strip = shapely.box(170, -91, 190, 91)
+        result = projection.project_geometry(strip, ccrs.PlateCarree())
+        assert result.is_empty or not shapely.contains_xy(result, 0, 0)
+
+    def test_curved_inverse_boundary(self):
+        # The northern edge reaches 61.5817 degrees near x=400 km,
+        # further north than either corner or the midpoint (61.5784).
+        projection = ccrs.OSGB()
+        polygon = shapely.box(-20, 30, 20, 61.58)
+        result = projection.project_geometry(polygon, ccrs.PlateCarree())
+        assert result.is_empty or not shapely.contains_xy(result, 400000, 1299950)
+
+    def test_discontinuous_inverse_boundary(self):
+        # The inverse outline crosses the cut in the source map. Joining
+        # the two sides would incorrectly enclose only the equatorial band.
+        projection = ccrs.Stereographic()
+        band = shapely.box(-17e6, -3.5e6, 17e6, 3.5e6)
+        result = projection.project_geometry(band, ccrs.Robinson())
+        outside = projection.transform_point(0, 60, ccrs.PlateCarree())
+        assert result.is_empty or not shapely.contains_xy(result, *outside)
+
     def test_no_polygon_boundary_reversal(self):
         # Check that polygons preserve their clockwise or counter-clockwise
         # ordering when they are attached to the boundary.
