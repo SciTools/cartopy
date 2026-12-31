@@ -6,6 +6,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from numpy.testing import assert_array_almost_equal, assert_array_equal
+import pytest
+import shapely
 
 import cartopy.crs as ccrs
 
@@ -81,6 +83,69 @@ def test_domain_extents():
     ax = plt.axes(projection=ccrs.OSGB(approx=False))
     ax.set_extent((0, 7e5, 0, 13e5), ccrs.OSGB(approx=False))
     assert_array_equal(ax.viewLim.get_points(), [[0, 0], [7e5, 13e5]])
+
+
+def test_extent_contains_projection_domain():
+    crs = ccrs.epsg(2193)
+    ax = plt.axes(projection=crs)
+    ax.set_extent((987000, 2500000, 4700000, 6250000), crs=crs)
+
+    expected = [[crs.x_limits[0], crs.y_limits[0]],
+                [crs.x_limits[1], crs.y_limits[1]]]
+    assert_array_almost_equal(ax.viewLim.get_points(), expected)
+
+
+def test_extent_partially_outside_projection_domain():
+    crs = ccrs.epsg(2193)
+    ax = plt.axes(projection=crs)
+    ax.set_extent((980000, 2200000, 4000000, 6200000), crs=crs)
+
+    expected = [[crs.x_limits[0], crs.y_limits[0]],
+                [crs.x_limits[1], 6200000]]
+    assert_array_almost_equal(ax.viewLim.get_points(), expected)
+
+
+def test_extent_outside_rotated_pole_x_limits_wraps():
+    crs = ccrs.RotatedPole(pole_longitude=177.5, pole_latitude=37.5)
+    extents = (311.91998291, 391.11999512, -23.59000015, 24.81000137)
+    extent = shapely.LineString([[extents[0], extents[2]],
+                                 [extents[1], extents[2]],
+                                 [extents[1], extents[3]],
+                                 [extents[0], extents[3]],
+                                 [extents[0], extents[2]]])
+    expected = crs.project_geometry(extent, crs).bounds
+
+    ax = plt.axes(projection=crs)
+    ax.set_extent(extents, crs=crs)
+
+    assert expected
+    assert_array_almost_equal(ax.viewLim.get_points(),
+                              [[expected[0], expected[1]],
+                               [expected[2], expected[3]]])
+
+
+def test_extent_outside_plate_carree_x_limits_wraps():
+    crs = ccrs.PlateCarree()
+    extents = (170, 190, -10, 10)
+    extent = shapely.LineString([[170, -10], [190, -10], [190, 10],
+                                 [170, 10], [170, -10]])
+    expected = crs.project_geometry(extent, crs).bounds
+
+    ax = plt.axes(projection=crs)
+    ax.set_extent(extents, crs=crs)
+
+    assert expected
+    assert_array_almost_equal(ax.viewLim.get_points(),
+                              [[expected[0], expected[1]],
+                               [expected[2], expected[3]]])
+
+
+def test_extent_disjoint_from_projection_domain_raises_value_error():
+    crs = ccrs.epsg(2193)
+    ax = plt.axes(projection=crs)
+
+    with pytest.raises(ValueError, match='Failed to determine the required'):
+        ax.set_extent((0, 10000, 0, 10000), crs=crs)
 
 
 def test_update_lim():
