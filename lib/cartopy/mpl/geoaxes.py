@@ -279,6 +279,48 @@ class GeoSpine(mspines.Spine):
             'GeoSpine does not support changing its position.')
 
 
+def _clip_path_matches_bbox(path, affine, bbox):
+    """Return whether a clip path is exactly the axes' rectangular bbox."""
+    if path is None or affine is None or path.codes is None:
+        return False
+    if (np.count_nonzero(path.codes == mpath.Path.MOVETO) != 1 or
+            path.codes[-1] != mpath.Path.CLOSEPOLY or
+            not np.all(np.isin(path.codes, [mpath.Path.MOVETO,
+                                           mpath.Path.LINETO,
+                                           mpath.Path.CLOSEPOLY]))):
+        return False
+
+    vertices = affine.transform(path.vertices[:-1])
+    if not np.all(np.isfinite(vertices)):
+        return False
+    tolerance = 1e-9 * max(1, bbox.width, bbox.height)
+    points = []
+    for vertex in vertices:
+        if not points or not np.allclose(vertex, points[-1], rtol=0,
+                                         atol=tolerance):
+            points.append(vertex)
+    if (len(points) > 1 and
+            np.allclose(points[0], points[-1], rtol=0, atol=tolerance)):
+        points.pop()
+
+    if len(points) != 4:
+        return False
+
+    x0, y0, x1, y1 = bbox.extents
+    corners = np.array([[x0, y0], [x0, y1], [x1, y0], [x1, y1]])
+    matched = []
+    for point in points:
+        distances = np.max(np.abs(corners - point), axis=1)
+        index = int(np.argmin(distances))
+        if distances[index] > tolerance or index in matched:
+            return False
+        matched.append(index)
+    if set(matched) != {0, 1, 2, 3}:
+        return False
+    edges = np.diff(np.vstack([points, points[0]]), axis=0)
+    return np.all(np.count_nonzero(np.abs(edges) > tolerance, axis=1) == 1)
+
+
 def _add_transform(func):
     """A decorator that adds and validates the transform keyword argument."""
     @functools.wraps(func)
@@ -517,7 +559,29 @@ class GeoAxes(matplotlib.axes.Axes):
                             **factory_kwargs)
         self._done_img_factory = True
 
-        return super().draw(renderer=renderer, **kwargs)
+        clip_boxes = []
+        try:
+            rectangular_clip_path = None
+            clip_path_checked = False
+            for collection in self.collections:
+                clip_path = collection.get_clip_path()
+                if getattr(clip_path, '_patch', None) is not self.patch:
+                    continue
+                if not clip_path_checked:
+                    path, affine = (
+                        collection.get_transformed_clip_path_and_affine())
+                    rectangular_clip_path = _clip_path_matches_bbox(
+                        path, affine, self.bbox)
+                    clip_path_checked = True
+                if rectangular_clip_path:
+                    clip_boxes.append((collection, collection.get_clip_box()))
+                    collection.set_clip_path(None)
+                    collection.set_clip_box(self.bbox)
+            return super().draw(renderer=renderer, **kwargs)
+        finally:
+            for collection, clip_box in clip_boxes:
+                collection.set_clip_path(self.patch)
+                collection.set_clip_box(clip_box)
 
     def _update_title_position(self, renderer):
         super()._update_title_position(renderer)

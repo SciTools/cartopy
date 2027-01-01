@@ -113,6 +113,58 @@ def test_global_scatter_wrap_no_transform():
     return ax.figure
 
 
+@pytest.mark.parametrize(('marker', 'edgecolor'), [('P', None), ('+', 'none')])
+def test_scatter_marker_rendering_matches_matplotlib(marker, edgecolor):
+    def render_crops(projection):
+        fig = plt.figure(figsize=(6.4, 4.8), dpi=100)
+        ax = fig.add_subplot() if projection is None else fig.add_subplot(
+            projection=projection)
+        collection = ax.scatter([-27, -20], [38, 65], marker=marker,
+                                s=400, linewidth=0.6, edgecolor=edgecolor)
+        if projection is None:
+            ax.set(xlim=[-100, 70], ylim=[0, 90], aspect=1)
+        else:
+            ax.set_extent([-100, 70, 0, 90])
+        fig.canvas.draw()
+        image = np.asarray(fig.canvas.buffer_rgba()).copy()
+        centers = collection.get_offset_transform().transform(
+            collection.get_offsets())
+        crops = []
+        for x, y in centers:
+            col, row = int(x), image.shape[0] - int(y)
+            crops.append(image[row - 35:row + 36, col - 35:col + 36])
+        plt.close(fig)
+        return crops
+
+    plain_crops = render_crops(None)
+    geo_crops = render_crops(ccrs.PlateCarree())
+    assert len(plain_crops) == len(geo_crops)
+    assert all(np.array_equal(plain, geo)
+               for plain, geo in zip(plain_crops, geo_crops))
+
+
+def test_scatter_keeps_clip_path_for_nonrectangular_projection():
+    ax = plt.axes(projection=ccrs.Orthographic())
+    collection = ax.scatter([0], [0])
+    ax.set_xlim(-6e6, 6e6)
+    ax.set_ylim(-6e6, 6e6)
+    ax.figure.canvas.draw()
+
+    assert collection.get_clip_path() is not None
+    assert collection.get_clip_box() is None
+
+
+def test_scatter_keeps_clip_path_when_extent_exceeds_projection_domain():
+    ax = plt.axes(projection=ccrs.PlateCarree())
+    collection = ax.scatter([0], [0])
+    ax.set_xlim(-250, 250)
+    ax.set_ylim(-120, 120)
+    ax.figure.canvas.draw()
+
+    assert collection.get_clip_path() is not None
+    assert collection.get_clip_box() is None
+
+
 @pytest.mark.natural_earth
 @pytest.mark.mpl_image_compare(filename='global_hexbin_wrap.png')
 def test_global_hexbin_wrap():
