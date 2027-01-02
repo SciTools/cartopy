@@ -117,6 +117,21 @@ def test_gridliner():
     return fig
 
 
+@pytest.mark.parametrize('width, step', [(6, 1), (20, 2.5)])
+def test_gridliner_across_dateline(width, step):
+    crs = ccrs.PlateCarree(central_longitude=180)
+    ax = plt.axes(projection=crs)
+    ax.set_extent([-width / 2, width / 2, 60, 70], crs=crs)
+    gl = ax.gridlines(draw_labels=True)
+    ax.figure.canvas.draw()
+
+    # Compare the rendered meridians in west-to-east order around 180.
+    ticks = [segment[0, 0] for segment in gl.xline_artists[0].get_segments()]
+    expected = np.arange(180 - width / 2 + step, 180 + width / 2, step)
+    np.testing.assert_allclose(np.asarray(ticks) % 360, expected)
+    assert np.all(np.abs(ticks) <= 180)
+
+
 def test_gridliner_specified_lines():
     meridians = [0, 60, 120, 180, 240, 360]
     parallels = [-90, -60, -30, 0, 30, 60, 90]
